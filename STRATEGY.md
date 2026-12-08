@@ -52,6 +52,8 @@ Hold full exposure while the trend is up; be in BTC the moment it breaks.
   EMA — a decisive break, not a pullback. No trailing stop, no partial exits:
   on the practice window every tighter exit tested (0.5% band, 2–3% trailing
   stops) converted the winning hold into a string of fee-bleeding round trips.
+  After an exit the bot sits out 2 bars before it may re-enter the same asset,
+  so a one-bar wiggle back above the gauge cannot trigger a second round trip.
 - **Compliance fallback.** If nothing has traded by step 275 (a window where
   no asset ever trends up), one minimum 20% round trip is taken so the entry
   satisfies the minimum-trade rule.
