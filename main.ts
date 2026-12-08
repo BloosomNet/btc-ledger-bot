@@ -14,6 +14,7 @@ const EMA_SLOW = 52; // 13-hour trend gauge
 const WARMUP_BARS = 52; // no trades before the gauge is meaningful — this lag is the downside protection
 const ENTRY_TREND_MIN = 0; // enter while log price sits above its slow EMA
 const EXIT_TREND = -0.01; // exit only when log price falls a full 1% under the slow EMA
+const REENTRY_COOLDOWN_BARS = 2; // after an exit, sit out 2 bars so a one-bar trend wiggle cannot re-enter at full fee
 const LAST_STEP_OFFSET = 287 * STEP_MS;
 const FALLBACK_START_OFFSET = 275 * STEP_MS;
 const FALLBACK_END_OFFSET = 285 * STEP_MS;
@@ -36,6 +37,7 @@ interface AssetState {
   firstClose: number;
   lastLogP: number;
   emaSlow: number;
+  reentryCooldown: number;
 }
 
 const alphaSlow = 2 / (EMA_SLOW + 1);
@@ -58,7 +60,7 @@ function valuePbtc(qty: bigint, price: bigint): bigint {
 function getAssetState(asset: string): AssetState {
   let st = assets.get(asset);
   if (st === undefined) {
-    st = { count: 0, lastT: null, firstClose: 0, lastLogP: 0, emaSlow: 0 };
+    st = { count: 0, lastT: null, firstClose: 0, lastLogP: 0, emaSlow: 0, reentryCooldown: 0 };
     assets.set(asset, st);
   }
   return st;
@@ -127,6 +129,7 @@ function settlePendingOrder(asset: string, t: number, open: bigint): void {
 
 function updateSignals(st: AssetState, t: number, closeNum: number): void {
   st.lastT = t;
+  if (st.reentryCooldown > 0) st.reentryCooldown--;
   if (st.count === 0) {
     st.firstClose = closeNum;
     st.lastLogP = 0;
@@ -219,6 +222,7 @@ function decide(line: string): string {
       return `${JSON.stringify(queueSellAll(asset, stepT, curQty))}\n`;
     }
     if (st.count >= WARMUP_BARS && trend < EXIT_TREND) {
+      st.reentryCooldown = REENTRY_COOLDOWN_BARS;
       return `${JSON.stringify(queueSellAll(asset, stepT, curQty))}\n`;
     }
     return HOLD_JSON;
@@ -241,7 +245,7 @@ function decide(line: string): string {
 
   // Entry: the asset's trend is up — take a full equal share of the exposure
   // alongside every other asset whose trend is up right now.
-  if (st.count < WARMUP_BARS) return HOLD_JSON;
+  if (st.count < WARMUP_BARS || st.reentryCooldown > 0) return HOLD_JSON;
   if (trend > ENTRY_TREND_MIN) {
     const quals = Math.max(1, qualifyingCount());
     const pct = Math.max(20, Math.floor(100 / quals));
